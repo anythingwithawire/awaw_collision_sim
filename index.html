@@ -148,7 +148,9 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div><i style="background:#5aa9ff"></i>Service truck</div>
 <div><i style="background:#ff8c42"></i>Dozer</div>
 <div><i style="background:#c77dff"></i>Digger (dashed ring = swing radius)</div>
-<div><i style="background:#ff2d55"></i>Envelope in conflict</div>
+<div><i style="background:#ff2d55"></i>Envelope in conflict (always shown, whatever the settings)</div>
+<div><i style="background:transparent;border-top:2px solid #ff2d55;border-radius:0;height:0;margin-top:6px"></i>Conflict line: solid = someone is braking for it</div>
+<div><i style="background:transparent;border-top:2px dashed #ff2d55;border-radius:0;height:0;margin-top:6px"></i>Dashed = seen but not braked for (outside cone, cone off, or after a crash)</div>
 <div><i style="background:transparent;border:2px dashed #ffb703"></i>Message stale or lost</div>
 </div>
 </aside>
@@ -237,7 +239,7 @@ function barCross(x1,y1,x2,y2){if(!BARS.length)return false;const lx=Math.min(x1
 function segDist(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let t=L>0?((px-ax)*dx+(py-ay)*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-ax-t*dx,py-ay-t*dy);}
 function barNear(x,y,r){if(!BARS.length)return false;for(const b of BARS){if(x+r<b.minx||x-r>b.maxx||y+r<b.miny||y-r>b.maxy)continue;const P=b.pts;for(let i=0;i+1<P.length;i++){if(segDist(x,y,P[i][0],P[i][1],P[i+1][0],P[i+1][1])<r)return true;}}return false;}
 let VEH=[],T=0,cyc=0,STAT={col:0,stops:0,loads:0,dug:0},FLASH=[],IGN=new Map(),IDN=0;
-function addV(id,ck,path,s,v0){const v={id,idn:IDN++,ck,cls:CLS[ck],path,s:path?md(s,path.len):0,v:v0,a:0,mode:'run',clearT:0,holdFor:0,tx:null,nextTx:Math.random()*0.1,blackout:false,blackAt:0,fault:0,crashT:0,dist:0,ideal:0,conf:[],brakeFor:[],held:[],loaded:false,x:0,y:0,h:0,gHere:0,fresh:null,pub:null,dEnv:0,aEnv:0,age:0,gov:99,sp:null,u:0,dirS:1,phase:'',dwellT:0,parked:false,lat:0,bay:null,barHit:false,spdF:1,spdA:1,spdB:1,spdT:Math.random()*10};VEH.push(v);return v;}
+function addV(id,ck,path,s,v0){const v={id,idn:IDN++,ck,cls:CLS[ck],path,s:path?md(s,path.len):0,v:v0,a:0,mode:'run',clearT:0,holdFor:0,tx:null,nextTx:Math.random()*0.1,blackout:false,blackAt:0,fault:0,crashT:0,dist:0,ideal:0,conf:[],see:[],brakeFor:[],held:[],loaded:false,x:0,y:0,h:0,gHere:0,fresh:null,pub:null,dEnv:0,aEnv:0,age:0,gov:99,sp:null,u:0,dirS:1,phase:'',dwellT:0,parked:false,lat:0,bay:null,barHit:false,spdF:1,spdA:1,spdB:1,spdT:Math.random()*10};VEH.push(v);return v;}
 function bayAhead(v,anyKind){let best=null,bd=1e9;for(const b of BAYS){if(b.path!==v.path)continue;if(!anyKind&&(b.kind==='load')===v.loaded)continue;const d=md(b.sB-v.s,v.path.len);if(d<bd){bd=d;best=b;}}return best?{b:best,d:bd}:null;}
 function reset(){VEH=[];IDN=0;T=0;cyc=0;STAT={col:0,stops:0,loads:0,dug:0};FLASH=[];IGN=new Map();CROSS.forEach(c=>c.holder=null);BAYS.forEach(b=>b.holder=null);
  const t1=PATHS.t1,t2=PATHS.t2,l1=PATHS.l1,s0=BAYS[0].sB;
@@ -311,12 +313,17 @@ function detect(){
   v.fresh=envelope(v,state(v,v.v,v.mode!=='run'),0,true,cr);
   v.age=T-v.tx.t;v.pub=envelope(v,v.tx,v.age,false,cr);}
  for(const v of VEH)governor(v);
- for(const v of VEH){v.conf=[];v.brakeFor=[];if(v.ck==='digger')continue;for(const o of VEH){if(o===v||skip(v,o))continue;
+ for(const v of VEH){v.conf=[];v.see=[];v.brakeFor=[];if(v.ck==='digger')continue;for(const o of VEH){if(o===v||coop(v,o))continue;
   const lane=o.mode==='crash'||v.mode==='crash'?0:sameLane(v,o);
   if(lane===-1)continue;
+  let pt=false;
   if(lane===1){const ca=o.cls.aMax*(o.loaded?0.85:1),lead=o.tx.s+(S.stale?0:o.tx.v*o.age)+o.tx.v*o.tx.v/(2*ca);
-   if(v.dEnv+v.cls.L/2+2*S.pl+2>md(lead-v.s,v.path.len)-o.cls.L/2){v.conf.push(o);if(inCone(v,[o.tx.x,o.tx.y]))v.brakeFor.push(o);}continue;}
-  const pt=overlap(v.fresh,o.pub);if(pt){v.conf.push(o);if(inCone(v,pt))v.brakeFor.push(o);}}}
+   if(v.dEnv+v.cls.L/2+2*S.pl+2>md(lead-v.s,v.path.len)-o.cls.L/2)pt=[o.tx.x,o.tx.y];}
+  else pt=overlap(v.fresh,o.pub);
+  if(!pt)continue;
+  v.see.push(o);
+  if(ignored(v,o))continue;
+  v.conf.push(o);if(inCone(v,pt))v.brakeFor.push(o);}}
  for(const v of VEH){if(v.mode==='crash'||v.ck==='digger')continue;
   const selfStop=v.blackout&&T-v.blackAt>TIMEOUT;
   if(v.mode==='run'){const must=selfStop||(S.cone>0&&v.fresh.blocked)||(S.resp==='all'?v.brakeFor.length>0:v.brakeFor.some(o=>outranks(o,v)));
@@ -439,14 +446,14 @@ function view(){if(SEL&&FOLLOW){FX=SEL.x;FY=SEL.y;}const fx=OX+FX*K,fy=OY+FY*K,W
 function draw(){if(!BG)return;const vw=view();ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#8e3b1d';ctx.fillRect(0,0,cv.width,cv.height);ctx.setTransform(vw.z,0,0,vw.z,vw.tx,vw.ty);if(vw.z===1)ctx.drawImage(BG,0,0);else paintStatic(ctx,vw.z);
  const barLine=(pts,dash)=>{ctx.beginPath();pts.forEach((q,i)=>{const X=OX+q[0]*K,Y=OY+q[1]*K;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);});ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#1f1a17';ctx.lineWidth=Math.max(4/vw.z,3.4*K);ctx.setLineDash(dash?[6,6]:[]);ctx.stroke();ctx.strokeStyle='#f2eee8';ctx.lineWidth=Math.max(2.5/vw.z,2.4*K);ctx.stroke();ctx.strokeStyle='#e5383b';ctx.setLineDash([Math.max(3/vw.z,3*K),Math.max(3/vw.z,3*K)]);ctx.stroke();ctx.setLineDash([]);};
  for(const b of BARS)barLine(b.pts,false);if(STROKE&&STROKE.length>1)barLine(STROKE,true);
- const inConf=new Set();for(const v of VEH)for(const o of v.conf){inConf.add(v);inConf.add(o);}
+ const inConf=new Set();for(const v of VEH)for(const o of v.see){inConf.add(v);inConf.add(o);}
  for(const v of VEH){if(!v.pub)continue;const P=envPath(v.pub);const bad=inConf.has(v);ctx.fillStyle=bad?'rgba(255,45,85,.45)':hexA(v.cls.col,0.32);ctx.fill(P);
   if(v.pub.lost||v.age>0.5){ctx.setLineDash([6,5]);ctx.strokeStyle='#ffb703';ctx.lineWidth=2;ctx.stroke(P);ctx.setLineDash([]);}}
  ctx.lineWidth=1;for(const v of VEH){if(!v.fresh)continue;ctx.strokeStyle=hexA(v.cls.col,0.75);ctx.stroke(envPath(v.fresh));}
  for(const cr of CROSS){if(!S.fms||!cr.holder)continue;ctx.fillStyle=hexA(cr.holder.cls.col,0.95);ctx.strokeStyle='#2b0f05';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(OX+cr.x*K,OY+cr.y*K,Math.max(3,4*K),0,7);ctx.fill();ctx.stroke();}
- ctx.strokeStyle='#ff2d55';ctx.lineWidth=2;for(const v of VEH)for(const o of v.conf){if(o.idn<v.idn&&o.conf.includes(v))continue;ctx.beginPath();ctx.moveTo(OX+v.x*K,OY+v.y*K);ctx.lineTo(OX+o.x*K,OY+o.y*K);ctx.stroke();}
+ ctx.strokeStyle='#ff2d55';ctx.lineWidth=Math.max(2,2.5/vw.z);for(const v of VEH)for(const o of v.see){if(o.idn<v.idn&&o.see.includes(v))continue;const acted=v.brakeFor.includes(o)||o.brakeFor.includes(v);ctx.setLineDash(acted?[]:[7/vw.z,5/vw.z]);ctx.beginPath();ctx.moveTo(OX+v.x*K,OY+v.y*K);ctx.lineTo(OX+o.x*K,OY+o.y*K);ctx.stroke();}ctx.setLineDash([]);
  for(const v of VEH){const c=corners(v);ctx.beginPath();c.forEach((p,i)=>{const X=OX+p[0]*K,Y=OY+p[1]*K;i?ctx.lineTo(X,Y):ctx.moveTo(X,Y);});ctx.closePath();
-  ctx.fillStyle=v.mode==='crash'&&Math.floor(T*4)%2?'#ff2d55':v.cls.col;ctx.fill();ctx.lineWidth=v.mode==='run'?1.5:3;ctx.strokeStyle=v.mode==='run'?'#2b0f05':'#ff2d55';ctx.stroke();
+  ctx.fillStyle=v.mode==='crash'&&Math.floor(T*4)%2?'#ff2d55':v.cls.col;ctx.fill();const hl=v.mode!=='run'||inConf.has(v);ctx.lineWidth=hl?Math.max(3,3/vw.z):1.5;ctx.strokeStyle=hl?'#ff2d55':'#2b0f05';ctx.stroke();
   if(v.ck==='truck'){let f=v.loaded?1:0;if(v.sp&&v.phase==='dwell')f=v.sp.kind==='load'?1-v.dwellT/v.sp.dwell:v.dwellT/v.sp.dwell;if(f>0.02){ctx.save();ctx.translate(OX+v.x*K,OY+v.y*K);ctx.rotate(v.h);ctx.fillStyle='#4a2a18';ctx.fillRect(-v.cls.L*0.4*K,-v.cls.W*0.32*K*f,v.cls.L*0.55*K,v.cls.W*0.64*K*f);ctx.restore();}}
   if(v.sp&&v.phase==='dwell'){const fr=1-v.dwellT/v.sp.dwell,R=(v.cls.L*0.62+3)*K;ctx.lineWidth=Math.max(3,3.5*K);ctx.strokeStyle='rgba(0,0,0,.35)';ctx.beginPath();ctx.arc(OX+v.x*K,OY+v.y*K,R,0,7);ctx.stroke();ctx.strokeStyle=v.sp.kind==='load'?'#2a9d5c':'#ff8c42';ctx.beginPath();ctx.arc(OX+v.x*K,OY+v.y*K,R,-Math.PI/2,-Math.PI/2+fr*Math.PI*2);ctx.stroke();
    if(v.sp.kind==='dump'){ctx.save();ctx.translate(OX+v.x*K,OY+v.y*K);ctx.rotate(v.h);ctx.strokeStyle='#2b0f05';ctx.lineWidth=1.5/vw.z;ctx.strokeRect(-v.cls.L*0.62*K,-v.cls.W*0.36*K,v.cls.L*0.6*K,v.cls.W*0.72*K);ctx.restore();}}
@@ -563,7 +570,7 @@ function addAt(ck,rd){const c=CLS[ck],p=at(rd.p,rd.s);
  const pre={truck:'HT',lv:'LV',svc:'SV',dozer:'DZ'}[ck];let n=1;while(VEH.some(o=>o.id===pre+n))n++;
  const v=addV(pre+n,ck,rd.p,rd.s,0);if(ck==='truck'){const nb=bayAhead(v,true);v.loaded=nb?nb.b.kind==='dump':false;}pose(v);sendTx(v);v.age=0;v.fresh=envelope(v,state(v,0,false),0,true,false);v.pub=v.fresh;SEL=v;toast('Added '+v.id);}
 function removeV(v){if(v.ck==='digger'){toast('Diggers are fixed to their loading bays');return;}
- releaseHeld(v);for(const b of BAYS)if(b.holder===v)b.holder=null;VEH=VEH.filter(o=>o!==v);for(const o of VEH)o.conf=o.conf.filter(x=>x!==v);if(SEL===v)SEL=null;toast('Removed '+v.id);}
+ releaseHeld(v);for(const b of BAYS)if(b.holder===v)b.holder=null;VEH=VEH.filter(o=>o!==v);for(const o of VEH){o.conf=o.conf.filter(x=>x!==v);o.see=o.see.filter(x=>x!==v);}if(SEL===v)SEL=null;toast('Removed '+v.id);}
 function openMenu(cx,cy){const w=worldAt(cx,cy),m=$('menu');m.innerHTML='';
  let hit=null,hd=25;for(const v of VEH){const d=Math.hypot(v.x-w.x,v.y-w.y);if(d<hd){hd=d;hit=v;}}
  const add=(txt,fn)=>{const b=document.createElement('button');b.textContent=txt;b.addEventListener('click',()=>{fn();closeMenu();stats();});m.append(b);};
