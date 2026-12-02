@@ -137,6 +137,7 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div class="row"><label for="fms">Regulatory control (FMS, following, speed governor)</label><input type="checkbox" id="fms" checked></div>
 <div class="rng"><label for="rate">Broadcast rate</label><input type="range" id="rate" min="1" max="20" step="1" value="10"><output id="rateO">10 Hz</output></div>
 <div class="rng"><label for="loss">Packet loss</label><input type="range" id="loss" min="0" max="80" step="5" value="5"><output id="lossO">5%</output></div>
+<div class="row"><label for="roadAware">Envelopes use measured road condition</label><input type="checkbox" id="roadAware" checked></div>
 <div class="rng"><label for="road">Road condition (wet to dry)</label><input type="range" id="road" min="0" max="1" step="0.1" value="0.5"><output id="roadO">0.5</output></div>
 </div>
 <div class="box legend">
@@ -161,7 +162,8 @@ const CLS={
  dozer:{name:'Dozer',L:8,W:5,vmax:3,aAcc:0.5,aMin:1.5,aMax:2.5,rho:1.0,yaw:0.3,col:'#ff8c42',rank:2},
  digger:{name:'Digger',L:12,W:7,vmax:0,aAcc:0,aMin:1,aMax:1,rho:1.0,yaw:0,col:'#c77dff',rank:6,swing:12}
 };
-const S={horizon:'full',brk:'min',resp:'all',grade:true,stale:true,intent:true,pl:1.5,fms:true,rate:10,loss:0.05,road:0.5,vmax:60,rain:false,wetAware:true,cone:75,coneShow:'sel'};
+const S={horizon:'full',brk:'min',resp:'all',grade:true,stale:true,intent:true,pl:1.5,fms:true,rate:10,loss:0.05,road:0.5,vmax:60,rain:false,wetAware:true,cone:75,coneShow:'sel',roadAware:true};
+function gBrake(c,loadF){const a=S.brk==='max'?c.aMax:(S.roadAware?c.aMin+0.8*(c.aMax-c.aMin)*S.road:c.aMin);return Math.min(a*loadF,CAPE());}
 const vcap=c=>Math.min(c.vmax,S.vmax/3.6);
 const DMAX=120,MUD=0.10,CAP=()=>S.rain?MUD*G:99,CAPE=()=>S.rain&&S.wetAware?MUD*G:99,MUC=()=>1;
 const md=(a,m)=>((a%m)+m)%m;
@@ -262,7 +264,7 @@ function envelope(v,st,age,fresh,crashed){
  if(v.ck==='digger'){push(E,v.x,v.y,c.swing+S.pl);const ca=Math.cos(v.h),sa=Math.sin(v.h);for(let d=-c.L/2;d<=c.L/2;d+=3)push(E,v.x+ca*d,v.y+sa*d,c.W/2+S.pl);return E;}
  if(crashed){const ca=Math.cos(st.h),sa=Math.sin(st.h);for(let d=-c.L/2;d<=c.L/2;d+=2)push(E,st.x+ca*d,st.y+sa*d,c.W/2+S.pl);return E;}
  if(!fresh&&age>TIMEOUT&&S.stale){E.lost=true;if(!S.intent&&!st.sp){const vm=st.v+c.aAcc*TIMEOUT,reach=st.v*TIMEOUT+0.5*c.aAcc*TIMEOUT*TIMEOUT+vm*c.rho+vm*vm/(2*Math.max(0.3,c.aMin*0.85-G*0.1));push(E,st.x,st.y,c.L/2+S.pl+Math.min(reach,st.v*age+0.5*c.aAcc*age*age));return E;}age=TIMEOUT;}
- const loadF=v.loaded?0.85:1,base=Math.min((S.brk==='min'?c.aMin:c.aMax)*loadF,CAPE());
+ const loadF=v.loaded?0.85:1,base=gBrake(c,loadF);
  const inflate=!fresh&&S.stale,dr=!fresh&&!S.stale;
  const aAccE=st.sp?0.4:c.aAcc;
  const extra=inflate?st.v*age+0.5*aAccE*age*age:0;
@@ -324,7 +326,7 @@ function detect(){
    v.clearT=bad?0:v.clearT+0.1;
    if(v.clearT>=1.0+0.5*Math.max(0,RANKS.indexOf(prioKey(v)))){v.mode='run';v.clearT=0;}}}
 }
-function vAllowed(v,D){const c=v.cls;if(D<=0)return 0;const base=Math.min((S.brk==='min'?c.aMin:c.aMax)*(v.loaded?0.85:1),CAPE());const aE=Math.max(0.3,base-(S.grade&&v.path&&!v.sp?G*Math.max(0,-minGrade(v.path,v.s,D+c.L)):0));
+function vAllowed(v,D){const c=v.cls;if(D<=0)return 0;const base=gBrake(c,v.loaded?0.85:1);const aE=Math.max(0.3,base-(S.grade&&v.path&&!v.sp?G*Math.max(0,-minGrade(v.path,v.s,D+c.L)):0));
  const f=vv=>S.horizon==='1s'?vv:vv*c.rho+0.5*c.aAcc*c.rho*c.rho+(vv+c.aAcc*c.rho)**2/(2*aE);
  if(f(0)>D)return 0;let lo=0,hi=40;for(let i=0;i<22;i++){const m=(lo+hi)/2;if(f(m)<=D)lo=m;else hi=m;}return lo;}
 function governor(v){v.gov=99;if(!S.fms||v.fault>0||v.mode!=='run'||v.sp||!v.path||v.parked)return;
@@ -498,7 +500,7 @@ const NOTE={rec:'Regulatory control keeps every stopping corridor clear, so the 
  nofms:'No regulatory control: the safety layer is doing the regulating. Safe, but it trips constantly and can gridlock, which is the failure pattern to avoid.'};
 let preCur='rec';
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function syncUI(){$('wet').checked=S.wetAware;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('preNote').textContent=preCur?NOTE[preCur]:'Custom settings.';$('horizon').value=S.horizon;$('brk').value=S.brk;$('resp').value=S.resp;$('grade').checked=S.grade;$('stale').checked=S.stale;$('intent').checked=S.intent;$('fms').checked=S.fms;$('rate').value=S.rate;$('loss').value=Math.round(S.loss*100);$('pl').value=S.pl;$('road').value=S.road;$('vmax').value=S.vmax;$('cone').value=S.cone;$('coneShow').value=S.coneShow;outs();}
+function syncUI(){$('wet').checked=S.wetAware;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('preNote').textContent=preCur?NOTE[preCur]:'Custom settings.';$('horizon').value=S.horizon;$('brk').value=S.brk;$('resp').value=S.resp;$('grade').checked=S.grade;$('stale').checked=S.stale;$('intent').checked=S.intent;$('fms').checked=S.fms;$('rate').value=S.rate;$('loss').value=Math.round(S.loss*100);$('pl').value=S.pl;$('road').value=S.road;$('vmax').value=S.vmax;$('cone').value=S.cone;$('roadAware').checked=S.roadAware;$('coneShow').value=S.coneShow;outs();}
 function outs(){$('coneO').textContent=S.cone>=180?'all round':S.cone<=0?'off':'\u00b1'+S.cone+'\u00b0';$('vmaxO').textContent=S.vmax+' km/h';$('rateO').textContent=S.rate+' Hz';$('lossO').textContent=Math.round(S.loss*100)+'%';$('plO').textContent=S.pl+' m';$('roadO').textContent=S.road<0.25?'wet':S.road>0.75?'dry':S.road.toFixed(1);}
 function clearPre(){document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));preCur=null;AUTO=null;$('preNote').textContent='Custom settings.';}
 let AUTO=null;
@@ -512,6 +514,7 @@ $('road').addEventListener('input',e=>{S.road=+e.target.value;outs();});
 $('vmax').addEventListener('input',e=>{S.vmax=+e.target.value;outs();});
 $('cone').addEventListener('input',e=>{S.cone=+e.target.value;outs();});
 $('coneShow').addEventListener('change',e=>{S.coneShow=e.target.value;});
+$('roadAware').addEventListener('change',e=>{S.roadAware=e.target.checked;});
 function renderRanks(){const ol=$('ranks');ol.textContent='';RANKS.forEach((k,i)=>{const li=document.createElement('li'),n=document.createElement('b'),t=document.createElement('span'),up=document.createElement('button'),dn=document.createElement('button');
  n.textContent=(i+1)+'.';t.textContent=RANK_NAMES[k];up.textContent='\u2191';dn.textContent='\u2193';up.setAttribute('aria-label','Move '+RANK_NAMES[k]+' up');dn.setAttribute('aria-label','Move '+RANK_NAMES[k]+' down');up.disabled=i===0;dn.disabled=i===RANKS.length-1;
  up.addEventListener('click',()=>{[RANKS[i-1],RANKS[i]]=[RANKS[i],RANKS[i-1]];renderRanks();});dn.addEventListener('click',()=>{[RANKS[i+1],RANKS[i]]=[RANKS[i],RANKS[i+1]];renderRanks();});
