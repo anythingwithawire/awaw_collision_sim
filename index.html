@@ -134,6 +134,7 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <button id="rankReset" style="margin-top:6px">Default order</button></div>
 <div class="box"><h2>Regulatory layer and comms</h2>
 <div class="rng"><label for="vmax">Site speed limit (all vehicles)</label><input type="range" id="vmax" min="10" max="60" step="5" value="60"><output id="vmaxO">60 km/h</output></div>
+<div class="rng"><label for="vvar">Speed variation (each vehicle drifts up to this far under its limit; new random target every 10 s, eased in over 10 s)</label><input type="range" id="vvar" min="0" max="20" step="1" value="10"><output id="vvarO">10%</output></div>
 <div class="row"><label for="fms">Regulatory control (FMS, following, speed governor)</label><input type="checkbox" id="fms" checked></div>
 <div class="rng"><label for="rate">Broadcast rate</label><input type="range" id="rate" min="1" max="20" step="1" value="10"><output id="rateO">10 Hz</output></div>
 <div class="rng"><label for="loss">Packet loss</label><input type="range" id="loss" min="0" max="80" step="5" value="5"><output id="lossO">5%</output></div>
@@ -163,7 +164,7 @@ const CLS={
  dozer:{name:'Dozer',L:8,W:5,vmax:3,aAcc:0.5,aMin:1.5,aMax:2.5,rho:1.0,yaw:0.3,col:'#ff8c42',rank:2},
  digger:{name:'Digger',L:12,W:7,vmax:0,aAcc:0,aMin:1,aMax:1,rho:1.0,yaw:0,col:'#c77dff',rank:6,swing:12}
 };
-const S={horizon:'full',brk:'min',resp:'all',grade:true,stale:true,intent:true,pl:1.5,fms:true,rate:10,loss:0.05,road:0.5,vmax:60,rain:false,wetAware:true,cone:75,coneShow:'sel',roadAware:true};
+const S={horizon:'full',brk:'min',resp:'all',grade:true,stale:true,intent:true,pl:1.5,fms:true,rate:10,loss:0.05,road:0.5,vmax:60,rain:false,wetAware:true,cone:75,coneShow:'sel',roadAware:true,vvar:0.10};
 function gBrake(c,loadF){const a=S.brk==='max'?c.aMax:(S.roadAware?c.aMin+0.8*(c.aMax-c.aMin)*S.road:c.aMin);return Math.min(a*loadF,CAPE());}
 const vcap=c=>Math.min(c.vmax,S.vmax/3.6);
 const DMAX=120,MUD=0.10,CAP=()=>S.rain?MUD*G:99,CAPE=()=>S.rain&&S.wetAware?MUD*G:99,MUC=()=>1;
@@ -236,7 +237,7 @@ function barCross(x1,y1,x2,y2){if(!BARS.length)return false;const lx=Math.min(x1
 function segDist(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;let t=L>0?((px-ax)*dx+(py-ay)*dy)/L:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-ax-t*dx,py-ay-t*dy);}
 function barNear(x,y,r){if(!BARS.length)return false;for(const b of BARS){if(x+r<b.minx||x-r>b.maxx||y+r<b.miny||y-r>b.maxy)continue;const P=b.pts;for(let i=0;i+1<P.length;i++){if(segDist(x,y,P[i][0],P[i][1],P[i+1][0],P[i+1][1])<r)return true;}}return false;}
 let VEH=[],T=0,cyc=0,STAT={col:0,stops:0,loads:0,dug:0},FLASH=[],IGN=new Map(),IDN=0;
-function addV(id,ck,path,s,v0){const v={id,idn:IDN++,ck,cls:CLS[ck],path,s:path?md(s,path.len):0,v:v0,a:0,mode:'run',clearT:0,holdFor:0,tx:null,nextTx:Math.random()*0.1,blackout:false,blackAt:0,fault:0,crashT:0,dist:0,ideal:0,conf:[],brakeFor:[],held:[],loaded:false,x:0,y:0,h:0,gHere:0,fresh:null,pub:null,dEnv:0,aEnv:0,age:0,gov:99,sp:null,u:0,dirS:1,phase:'',dwellT:0,parked:false,lat:0,bay:null,barHit:false};VEH.push(v);return v;}
+function addV(id,ck,path,s,v0){const v={id,idn:IDN++,ck,cls:CLS[ck],path,s:path?md(s,path.len):0,v:v0,a:0,mode:'run',clearT:0,holdFor:0,tx:null,nextTx:Math.random()*0.1,blackout:false,blackAt:0,fault:0,crashT:0,dist:0,ideal:0,conf:[],brakeFor:[],held:[],loaded:false,x:0,y:0,h:0,gHere:0,fresh:null,pub:null,dEnv:0,aEnv:0,age:0,gov:99,sp:null,u:0,dirS:1,phase:'',dwellT:0,parked:false,lat:0,bay:null,barHit:false,spdF:1,spdA:1,spdB:1,spdT:Math.random()*10};VEH.push(v);return v;}
 function bayAhead(v,anyKind){let best=null,bd=1e9;for(const b of BAYS){if(b.path!==v.path)continue;if(!anyKind&&(b.kind==='load')===v.loaded)continue;const d=md(b.sB-v.s,v.path.len);if(d<bd){bd=d;best=b;}}return best?{b:best,d:bd}:null;}
 function reset(){VEH=[];IDN=0;T=0;cyc=0;STAT={col:0,stops:0,loads:0,dug:0};FLASH=[];IGN=new Map();CROSS.forEach(c=>c.holder=null);BAYS.forEach(b=>b.holder=null);
  const t1=PATHS.t1,t2=PATHS.t2,l1=PATHS.l1,s0=BAYS[0].sB;
@@ -366,7 +367,9 @@ function control(v){const c=v.cls;
   else{const rem=v.dirS>0?b.len-v.u:v.u;vt=Math.min(v.dirS>0?1.8:3,Math.sqrt(2*0.4*Math.max(0,rem))+0.15);}
   vMis=vt;
  }else{
-  vt=v.parked?0:profile(v);
+  v.spdT-=DT;if(v.spdT<=0){v.spdA=v.spdF;v.spdB=1-S.vvar*Math.random();v.spdT+=10;}
+  {const k=Math.min(1,Math.max(0,(10-v.spdT)/10)),e=k*k*(3-2*k);v.spdF=v.spdA+(v.spdB-v.spdA)*e;}
+  vt=v.parked?0:profile(v)*v.spdF;
   if(v.parked&&v.held.length)releaseHeld(v);
   if(v.ck==='truck'){const nb=bayAhead(v,false);if(nb){const b=nb.b,dA=nb.d;
    const wantsAhead=aheadOnPath(v,dA).some(o=>o.ck==='truck'&&o.loaded===v.loaded);
@@ -501,8 +504,8 @@ const NOTE={rec:'Regulatory control keeps every stopping corridor clear, so the 
  nofms:'No regulatory control: the safety layer is doing the regulating. Safe, but it trips constantly and can gridlock, which is the failure pattern to avoid.'};
 let preCur='rec';
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
-function syncUI(){$('wet').checked=S.wetAware;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('preNote').textContent=preCur?NOTE[preCur]:'Custom settings.';$('horizon').value=S.horizon;$('brk').value=S.brk;$('resp').value=S.resp;$('grade').checked=S.grade;$('stale').checked=S.stale;$('intent').checked=S.intent;$('fms').checked=S.fms;$('rate').value=S.rate;$('loss').value=Math.round(S.loss*100);$('pl').value=S.pl;$('road').value=S.road;$('vmax').value=S.vmax;$('cone').value=S.cone;$('roadAware').checked=S.roadAware;$('coneShow').value=S.coneShow;outs();}
-function outs(){$('coneO').textContent=S.cone>=180?'all round':S.cone<=0?'off':'\u00b1'+S.cone+'\u00b0';$('vmaxO').textContent=S.vmax+' km/h';$('rateO').textContent=S.rate+' Hz';$('lossO').textContent=Math.round(S.loss*100)+'%';$('plO').textContent=S.pl+' m';$('roadO').textContent=S.road<0.25?'wet':S.road>0.75?'dry':S.road.toFixed(1);}
+function syncUI(){$('wet').checked=S.wetAware;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('preNote').textContent=preCur?NOTE[preCur]:'Custom settings.';$('horizon').value=S.horizon;$('brk').value=S.brk;$('resp').value=S.resp;$('grade').checked=S.grade;$('stale').checked=S.stale;$('intent').checked=S.intent;$('fms').checked=S.fms;$('rate').value=S.rate;$('loss').value=Math.round(S.loss*100);$('pl').value=S.pl;$('road').value=S.road;$('vmax').value=S.vmax;$('cone').value=S.cone;$('vvar').value=Math.round(S.vvar*100);$('roadAware').checked=S.roadAware;$('coneShow').value=S.coneShow;outs();}
+function outs(){$('coneO').textContent=S.cone>=180?'all round':S.cone<=0?'off':'\u00b1'+S.cone+'\u00b0';$('vmaxO').textContent=S.vmax+' km/h';$('vvarO').textContent=Math.round(S.vvar*100)+'%';$('rateO').textContent=S.rate+' Hz';$('lossO').textContent=Math.round(S.loss*100)+'%';$('plO').textContent=S.pl+' m';$('roadO').textContent=S.road<0.25?'wet':S.road>0.75?'dry':S.road.toFixed(1);}
 function clearPre(){document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));preCur=null;AUTO=null;$('preNote').textContent='Custom settings.';}
 let AUTO=null;
 document.querySelectorAll('#presets button').forEach(b=>b.addEventListener('click',()=>{Object.assign(S,PRE[b.dataset.p]);clearPre();b.classList.add('on');preCur=b.dataset.p;syncUI();reset();SEL=null;if(preCur==='nostale')AUTO={id:'HT2',at:15};}));
@@ -513,6 +516,7 @@ $('loss').addEventListener('input',e=>{S.loss=+e.target.value/100;clearPre();out
 $('pl').addEventListener('input',e=>{S.pl=+e.target.value;clearPre();outs();});
 $('road').addEventListener('input',e=>{S.road=+e.target.value;outs();});
 $('vmax').addEventListener('input',e=>{S.vmax=+e.target.value;outs();});
+$('vvar').addEventListener('input',e=>{S.vvar=+e.target.value/100;outs();});
 $('cone').addEventListener('input',e=>{S.cone=+e.target.value;outs();});
 $('coneShow').addEventListener('change',e=>{S.coneShow=e.target.value;});
 $('roadAware').addEventListener('change',e=>{S.roadAware=e.target.checked;});
