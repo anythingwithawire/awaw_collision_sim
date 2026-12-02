@@ -114,7 +114,7 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div class="btns"><button id="bPark" hidden>Park up</button><button id="bBlack" class="warn">Radio blackout</button><button id="bFault" class="warn" title="For 40 s this vehicle ignores the regulatory layer: FMS crossing reservations, following distance, speed governor and stopping-distance cap. Only the safety layer protects it.">Regulatory fault (40 s)</button></div>
 </div>
 <div class="box"><h2>Safety layer (envelope supervisor)</h2>
-<div class="rng"><label for="cone">Forward braking cone (a vehicle brakes only for conflicts within this angle of its direction of travel)</label><input type="range" id="cone" min="30" max="180" step="5" value="75"><output id="coneO">&plusmn;75&deg;</output></div>
+<div class="rng"><label for="cone">Forward braking cone (a vehicle brakes only for conflicts within this angle of its direction of travel; 0 turns safety braking off)</label><input type="range" id="cone" min="0" max="180" step="5" value="75"><output id="coneO">&plusmn;75&deg;</output></div>
 <div class="row"><label for="horizon">Horizon</label><select id="horizon"><option value="full">Full stop distance</option><option value="1s">Fixed 1 s</option></select></div>
 <div class="row"><label for="brk">Braking assumed</label><select id="brk"><option value="min">Guaranteed min</option><option value="max">Max (optimistic)</option></select></div>
 <div class="row"><label for="resp">Response</label><select id="resp"><option value="all">Everyone brakes</option><option value="giveway">Give-way only</option></select></div>
@@ -292,7 +292,7 @@ function overlap(A,B){if(A.maxx<B.minx||B.maxx<A.minx||A.maxy<B.miny||B.maxy<A.m
   for(let j=0;j<m;j++){const dx=x-B.cx[j],dy=y-B.cy[j],rr=r+B.r[j];if(dx*dx+dy*dy<rr*rr&&!barCross(x,y,B.cx[j],B.cy[j]))return [B.cx[j],B.cy[j]];}}
  return false;}
 function motionDir(v){return v.sp&&v.dirS>0?v.h+Math.PI:v.h;}
-function inCone(v,pt){const dx=pt[0]-v.x,dy=pt[1]-v.y;if(dx*dx+dy*dy<4)return true;let a=Math.atan2(dy,dx)-motionDir(v);a=Math.atan2(Math.sin(a),Math.cos(a));return Math.abs(a)<=S.cone*Math.PI/180+1e-9;}
+function inCone(v,pt){if(S.cone<=0)return false;const dx=pt[0]-v.x,dy=pt[1]-v.y;if(dx*dx+dy*dy<4)return true;let a=Math.atan2(dy,dx)-motionDir(v);a=Math.atan2(Math.sin(a),Math.cos(a));return Math.abs(a)<=S.cone*Math.PI/180+1e-9;}
 function sameLane(v,o){if(!v.path||o.path!==v.path||!S.intent||v.sp||o.tx.sp||Math.abs(o.tx.lat)>3||Math.abs(v.lat)>3)return 0;const L=v.path.len,ah=md(o.tx.s-v.s,L),bh=md(v.s-o.tx.s,L);if(ah<300)return 1;if(bh<300)return -1;return 0;}
 const pk=(a,b)=>a.idn<b.idn?a.idn+'-'+b.idn:b.idn+'-'+a.idn;
 function ignored(a,b){const u=IGN.get(pk(a,b));return u!==undefined&&u>T;}
@@ -311,12 +311,12 @@ function detect(){
   const pt=overlap(v.fresh,o.pub);if(pt){v.conf.push(o);if(inCone(v,pt))v.brakeFor.push(o);}}}
  for(const v of VEH){if(v.mode==='crash'||v.ck==='digger')continue;
   const selfStop=v.blackout&&T-v.blackAt>TIMEOUT;
-  if(v.mode==='run'){const must=selfStop||v.fresh.blocked||(S.resp==='all'?v.brakeFor.length>0:v.brakeFor.some(o=>outranks(o,v)));
+  if(v.mode==='run'){const must=selfStop||(S.cone>0&&v.fresh.blocked)||(S.resp==='all'?v.brakeFor.length>0:v.brakeFor.some(o=>outranks(o,v)));
    if(must){v.mode='brake';STAT.stops++;v.clearT=0;}}
   else if(v.mode==='hold'){
    if(selfStop){v.clearT=0;continue;}
    const test=envelope(v,state(v,v.sp?1.5:3,false),0,true,false);
-   const bad=test.blocked||VEH.some(o=>{if(o===v||skip(v,o))return false;const pt=overlap(test,o.pub);return pt&&inCone(v,pt)&&(S.resp==='all'||outranks(o,v));});
+   const bad=(S.cone>0&&test.blocked)||VEH.some(o=>{if(o===v||skip(v,o))return false;const pt=overlap(test,o.pub);return pt&&inCone(v,pt)&&(S.resp==='all'||outranks(o,v));});
    v.clearT=bad?0:v.clearT+0.1;
    if(v.clearT>=1.0+0.5*Math.max(0,RANKS.indexOf(prioKey(v)))){v.mode='run';v.clearT=0;}}}
 }
@@ -439,7 +439,7 @@ function draw(){if(!BG)return;const vw=view();ctx.setTransform(1,0,0,1,0,0);ctx.
    ctx.setLineDash([4,4]);ctx.strokeStyle='rgba(199,125,255,.8)';ctx.lineWidth=1.2/vw.z;ctx.beginPath();ctx.arc(OX+v.x*K,OY+v.y*K,v.cls.swing*K,0,7);ctx.stroke();ctx.setLineDash([]);}
   if(v.parked||Math.abs(v.lat)>0.5){label(ctx,'P',v.x,v.y+1.5,Math.max(9,Math.round(9*K*1.4))/vw.z);}
   if(v===SEL){ctx.strokeStyle='#ffffff';ctx.lineWidth=2/vw.z;ctx.beginPath();ctx.arc(OX+v.x*K,OY+v.y*K,(v.cls.L*0.75+6)*K,0,7);ctx.stroke();
-   if(v.ck!=='digger'&&S.cone<180){const md0=motionDir(v),cr=S.cone*Math.PI/180,R=(v.cls.L+40)*K;ctx.fillStyle='rgba(255,255,255,.12)';ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.2/vw.z;ctx.setLineDash([5/vw.z,4/vw.z]);ctx.beginPath();ctx.moveTo(OX+v.x*K,OY+v.y*K);ctx.arc(OX+v.x*K,OY+v.y*K,R,md0-cr,md0+cr);ctx.closePath();ctx.fill();ctx.stroke();ctx.setLineDash([]);}}}
+   if(v.ck!=='digger'&&S.cone>0&&S.cone<180){const md0=motionDir(v),cr=S.cone*Math.PI/180,R=(v.cls.L+40)*K;ctx.fillStyle='rgba(255,255,255,.12)';ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.2/vw.z;ctx.setLineDash([5/vw.z,4/vw.z]);ctx.beginPath();ctx.moveTo(OX+v.x*K,OY+v.y*K);ctx.arc(OX+v.x*K,OY+v.y*K,R,md0-cr,md0+cr);ctx.closePath();ctx.fill();ctx.stroke();ctx.setLineDash([]);}}}
  ctx.textAlign='center';const fs=Math.max(10,Math.round(11*K*1.4))/vw.z;for(const v of VEH)label(ctx,v.id,v.x,v.y-v.cls.L*0.6-5,fs);
  FLASH=FLASH.filter(f=>T-f.t<2);for(const f of FLASH){const k=(T-f.t)/2;ctx.strokeStyle='rgba(255,45,85,'+(1-k)+')';ctx.lineWidth=4;ctx.beginPath();ctx.arc(OX+f.x*K,OY+f.y*K,(10+60*k)*K,0,7);ctx.stroke();}ctx.setTransform(1,0,0,1,0,0);
  if(S.rain){const W=cv.width,H=cv.height,ph=RM?0:performance.now()/1000,r=rnd(11);ctx.strokeStyle='rgba(200,225,245,.45)';ctx.lineWidth=1.2;ctx.beginPath();for(let i=0;i<220;i++){const x0=r()*W,y0=r()*H,sp=0.6+r()*0.6,y=(y0+ph*H*sp)%H,x=(x0-ph*W*0.12*sp+W*4)%W;ctx.moveTo(x,y);ctx.lineTo(x-4,y+14);}ctx.stroke();ctx.fillStyle='rgba(40,60,80,.12)';ctx.fillRect(0,0,W,H);}}
@@ -474,7 +474,7 @@ const NOTE={rec:'Regulatory control keeps every stopping corridor clear, so the 
 let preCur='rec';
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function syncUI(){$('wet').checked=S.wetAware;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('preNote').textContent=preCur?NOTE[preCur]:'Custom settings.';$('horizon').value=S.horizon;$('brk').value=S.brk;$('resp').value=S.resp;$('grade').checked=S.grade;$('stale').checked=S.stale;$('intent').checked=S.intent;$('fms').checked=S.fms;$('rate').value=S.rate;$('loss').value=Math.round(S.loss*100);$('pl').value=S.pl;$('road').value=S.road;$('vmax').value=S.vmax;$('cone').value=S.cone;outs();}
-function outs(){$('coneO').textContent=S.cone>=180?'all round':'\u00b1'+S.cone+'\u00b0';$('vmaxO').textContent=S.vmax+' km/h';$('rateO').textContent=S.rate+' Hz';$('lossO').textContent=Math.round(S.loss*100)+'%';$('plO').textContent=S.pl+' m';$('roadO').textContent=S.road<0.25?'wet':S.road>0.75?'dry':S.road.toFixed(1);}
+function outs(){$('coneO').textContent=S.cone>=180?'all round':S.cone<=0?'off':'\u00b1'+S.cone+'\u00b0';$('vmaxO').textContent=S.vmax+' km/h';$('rateO').textContent=S.rate+' Hz';$('lossO').textContent=Math.round(S.loss*100)+'%';$('plO').textContent=S.pl+' m';$('roadO').textContent=S.road<0.25?'wet':S.road>0.75?'dry':S.road.toFixed(1);}
 function clearPre(){document.querySelectorAll('#presets button').forEach(b=>b.classList.remove('on'));preCur=null;AUTO=null;$('preNote').textContent='Custom settings.';}
 let AUTO=null;
 document.querySelectorAll('#presets button').forEach(b=>b.addEventListener('click',()=>{Object.assign(S,PRE[b.dataset.p]);clearPre();b.classList.add('on');preCur=b.dataset.p;syncUI();reset();SEL=null;if(preCur==='nostale')AUTO={id:'HT2',at:15};}));
