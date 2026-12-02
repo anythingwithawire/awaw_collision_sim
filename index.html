@@ -86,7 +86,7 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div class="ctl" id="ctl">
 <button id="play" class="on">Pause</button>
 <button id="reset">Reset</button>
-<button id="rain" aria-pressed="false">Rain</button>
+<button id="rain" aria-pressed="false">Rain: off</button>
 <div class="zoom" role="group" aria-label="Barriers"><button id="draw" aria-pressed="false" style="font-size:14px;padding:0 10px">Draw barrier</button><button id="undoBar" style="font-size:14px;padding:0 10px">Undo</button><button id="clrBar" style="font-size:14px;padding:0 10px">Clear</button></div>
 <div class="zoom" role="group" aria-label="Zoom"><button id="zout" aria-label="Zoom out">&minus;</button><output id="zlv">1.0x</output><button id="zin" aria-label="Zoom in">+</button></div>
 <label class="spl" for="spd">Speed</label><select id="spd"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option><option value="10">10x</option></select>
@@ -137,6 +137,7 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div class="row"><label for="fms">Regulatory control (FMS, following, speed governor)</label><input type="checkbox" id="fms" checked></div>
 <div class="rng"><label for="rate">Broadcast rate</label><input type="range" id="rate" min="1" max="20" step="1" value="10"><output id="rateO">10 Hz</output></div>
 <div class="rng"><label for="loss">Packet loss</label><input type="range" id="loss" min="0" max="80" step="5" value="5"><output id="lossO">5%</output></div>
+<div class="row"><label for="rainChk">Raining (slippery: tyre grip about 1 m/s&sup2;)</label><input type="checkbox" id="rainChk"></div>
 <div class="row"><label for="roadAware">Envelopes use measured road condition</label><input type="checkbox" id="roadAware" checked></div>
 <div class="rng"><label for="road">Road condition (wet to dry)</label><input type="range" id="road" min="0" max="1" step="0.1" value="0.5"><output id="roadO">0.5</output></div>
 </div>
@@ -453,7 +454,7 @@ function draw(){if(!BG)return;const vw=view();ctx.setTransform(1,0,0,1,0,0);ctx.
   if(v.ck!=='digger'&&S.cone>0&&S.cone<180&&(S.coneShow==='all'||(S.coneShow==='sel'&&v===SEL))){const md0=motionDir(v),cr=S.cone*Math.PI/180,R=(v.cls.L+40)*K,sel=v===SEL;ctx.fillStyle=sel?'rgba(255,255,255,.12)':'rgba(255,255,255,.07)';ctx.strokeStyle=sel?'rgba(255,255,255,.7)':'rgba(255,255,255,.4)';ctx.lineWidth=1.2/vw.z;ctx.setLineDash([5/vw.z,4/vw.z]);ctx.beginPath();ctx.moveTo(OX+v.x*K,OY+v.y*K);ctx.arc(OX+v.x*K,OY+v.y*K,R,md0-cr,md0+cr);ctx.closePath();ctx.fill();ctx.stroke();ctx.setLineDash([]);}}
  ctx.textAlign='center';const fs=Math.max(10,Math.round(11*K*1.4))/Math.max(vw.z,1);if(vw.z>=0.6)for(const v of VEH)label(ctx,v.id,v.x,v.y-v.cls.L*0.6-5,fs);
  FLASH=FLASH.filter(f=>T-f.t<2);for(const f of FLASH){const k=(T-f.t)/2;ctx.strokeStyle='rgba(255,45,85,'+(1-k)+')';ctx.lineWidth=4;ctx.beginPath();ctx.arc(OX+f.x*K,OY+f.y*K,(10+60*k)*K,0,7);ctx.stroke();}ctx.setTransform(1,0,0,1,0,0);
- if(S.rain){const W=cv.width,H=cv.height,ph=RM?0:performance.now()/1000,r=rnd(11);ctx.strokeStyle='rgba(200,225,245,.45)';ctx.lineWidth=1.2;ctx.beginPath();for(let i=0;i<220;i++){const x0=r()*W,y0=r()*H,sp=0.6+r()*0.6,y=(y0+ph*H*sp)%H,x=(x0-ph*W*0.12*sp+W*4)%W;ctx.moveTo(x,y);ctx.lineTo(x-4,y+14);}ctx.stroke();ctx.fillStyle='rgba(40,60,80,.12)';ctx.fillRect(0,0,W,H);}}
+ if(S.rain){const W=cv.width,H=cv.height,ph=RM?0:performance.now()/1000,r=rnd(11),ds=cv.width/cv.getBoundingClientRect().width;ctx.font='700 '+Math.round(14*ds)+'px Inter,sans-serif';ctx.textAlign='left';ctx.fillStyle='rgba(20,40,60,.78)';ctx.fillRect(10*ds,10*ds,ctx.measureText('Raining').width+20*ds,28*ds);ctx.fillStyle='#dcefff';ctx.fillText('Raining',20*ds,29*ds);ctx.strokeStyle='rgba(200,225,245,.45)';ctx.lineWidth=1.2;ctx.beginPath();for(let i=0;i<220;i++){const x0=r()*W,y0=r()*H,sp=0.6+r()*0.6,y=(y0+ph*H*sp)%H,x=(x0-ph*W*0.12*sp+W*4)%W;ctx.moveTo(x,y);ctx.lineTo(x-4,y+14);}ctx.stroke();ctx.fillStyle='rgba(40,60,80,.12)';ctx.fillRect(0,0,W,H);}}
 function whyStopped(v){const c=v.cls,out=[];
  if(v.mode==='crash')return 'Collided, clearing in '+Math.ceil(v.crashT)+' s';
  if(v.blackout&&T-v.blackAt>TIMEOUT)return 'Its own radio is down, so it stopped itself. Press Restore radio';
@@ -524,7 +525,9 @@ renderRanks();
 $('play').addEventListener('click',()=>{running=!running;$('play').textContent=running?'Pause':'Play';$('play').classList.toggle('on',running);});
 $('reset').addEventListener('click',()=>{reset();SEL=null;if(preCur==='nostale')AUTO={id:'HT2',at:15};});
 $('spd').addEventListener('change',e=>{speed=+e.target.value;});
-$('rain').addEventListener('click',()=>{S.rain=!S.rain;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));buildBG();toast(S.rain?'Raining: tyre grip drops to about 1 m/s² of braking':'Dry again');});
+function setRain(on){S.rain=on;$('rain').classList.toggle('on',S.rain);$('rain').setAttribute('aria-pressed',String(S.rain));$('rain').textContent=S.rain?'Rain: on':'Rain: off';$('rainChk').checked=S.rain;buildBG();toast(S.rain?'Raining: tyre grip drops to about 1 m/s² of braking':'Dry again');}
+$('rain').addEventListener('click',()=>setRain(!S.rain));
+$('rainChk').addEventListener('change',e=>setRain(e.target.checked));
 $('wet').addEventListener('change',e=>{S.wetAware=e.target.checked;clearPre();});
 function setZoom(z,ax,ay){const old=view();const nz=Math.min(12,Math.max(0.25,z));if(ax!==undefined&&!(SEL&&FOLLOW)){const wx=((ax-old.tx)/old.z-OX)/K,wy=((ay-old.ty)/old.z-OY)/K;FX=wx+(FX-wx)*old.z/nz;FY=wy+(FY-wy)*old.z/nz;}
  if(ZM<=1&&nz>1&&!(SEL&&FOLLOW)&&ax===undefined){const vw=old;FX=((cv.width/2-vw.tx)/vw.z-OX)/K;FY=((cv.height/2-vw.ty)/vw.z-OY)/K;}
