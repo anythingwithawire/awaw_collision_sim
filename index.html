@@ -23,10 +23,11 @@ h1{font:700 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif;letter-sp
 .top{padding:20px max(3vw,16px) 12px}
 .lede{margin:0;max-width:72ch;color:var(--mut)}
 .app{display:grid;gap:16px;padding:0 max(3vw,16px) 28px}
-@media(min-width:980px){.app{grid-template-columns:minmax(0,1fr) 360px;align-items:start}}
-.fig{position:relative;width:100%;aspect-ratio:1100/760;background:var(--earth);border-radius:10px;overflow:hidden;touch-action:manipulation}
+@media(min-width:980px){.app{grid-template-columns:minmax(0,1fr) 360px;align-items:start}.app>section{position:sticky;top:8px}}
+@media(max-width:979px){.app .stats{position:fixed;left:8px;right:8px;bottom:8px;margin:0}.stat{padding:6px 8px;flex:1 1 30%}.stat b{font-size:18px}.stat span{font-size:11px;line-height:1.25;display:block}body{padding-bottom:150px}}
+.fig{position:relative;width:min(100%,calc((100svh - 200px) * 1.447));margin-inline:auto;aspect-ratio:1100/760;background:var(--earth);border-radius:10px;overflow:hidden;touch-action:manipulation}
 .fig canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
-.stats{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:12px}
+.stats{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:12px;position:sticky;bottom:8px;z-index:4;box-shadow:0 4px 18px rgba(0,0,0,.18)}
 .stat{background:var(--bg);padding:10px 12px;flex:1 1 7.5em}
 .stat b{display:block;font:700 26px/1.1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stat span{font-size:13px;color:var(--mut)}
@@ -35,6 +36,7 @@ h1{font:700 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif;letter-sp
 .panel{display:grid;gap:12px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .box h2{font:700 15px/1.2 "Inter Tight",sans-serif;margin:0 0 8px}
+.box summary{cursor:pointer;font:700 15px/1.2 "Inter Tight",sans-serif;min-height:24px}
 .presets{display:flex;flex-wrap:wrap;gap:6px}
 button{font:500 14px Inter,sans-serif;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--mut)}
@@ -97,9 +99,10 @@ output{font-variant-numeric:tabular-nums;text-align:right;font-size:14px;white-s
 <div class="stat"><b id="sHold">0</b><span>Vehicles stopped now</span></div>
 <div class="stat"><b id="sTime">0:00</b><span>Sim time</span></div>
 </div>
-<p class="note">Tap a vehicle to select it and the zoomed view follows it; drag to pan away. Zoom with + and &minus; or the mouse wheel. Right-click or long-press the map to add a vehicle on the nearest road, or to remove a vehicle or barrier. Press Draw barrier and drag along the ground to place a barrier: no vehicle can cross it, and stopping corridors end at it. Map, vehicles and every parameter are illustrative placeholders, not real site data. Filled shapes are what other vehicles see from the last message received; thin outlines are each vehicle's own fresh corridor.</p>
+
 </section>
 <aside class="panel">
+<details class="box"><summary><b>How to use</b></summary><p class="note">Tap a vehicle to select it and the zoomed view follows it; drag to pan away. Zoom with + and &minus; or the mouse wheel. Right-click or long-press the map to add a vehicle on the nearest road, or to remove a vehicle or barrier. Press Draw barrier and drag along the ground to place a barrier: no vehicle can cross it, and stopping corridors end at it. Map, vehicles and every parameter are illustrative placeholders, not real site data. Filled shapes are what other vehicles see from the last message received; thin outlines are each vehicle's own fresh corridor.</p></details>
 <div class="box"><h2>Presets</h2>
 <div class="presets" id="presets">
 <button data-p="rec" class="on">Recommended</button>
